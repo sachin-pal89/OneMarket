@@ -3,32 +3,41 @@ import { useSelector } from 'react-redux'
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 
 const PrivateRoute = ({ publicPage = false, adminOnly = false }) => {
-    const { user } = useSelector((state) => state.auth);
-    const isAdmin = user && user?.roles?.includes("ROLE_ADMIN");
-    const isSeller = user && user?.roles.includes("ROLE_SELLER");
-    const location = useLocation();
+  const { user } = useSelector((s) => s.auth);
+  // fallback to localStorage if Redux is empty (no hydration step)
+  const storedUser = !user ? JSON.parse(localStorage.getItem("user") || "null") : null;
+  const authUser = user || storedUser;
 
-    if (publicPage) {
-        return user ? <Navigate to="/" /> : <Outlet />
-    }
+  const isAdmin = !!authUser?.roles?.includes("ROLE_ADMIN");
+  const isSeller = !!authUser?.roles?.includes("ROLE_SELLER");
+  const location = useLocation();
 
-    if (adminOnly) {
-        if (isSeller && !isAdmin) {
-            const sellerAllowedPaths = ["/admin/orders", "/admin/products"];
-            const sellerAllowed = sellerAllowedPaths.some(path => 
-                location.pathname.startsWith(path)
-            );
-            if (!sellerAllowed) {
-                return <Navigate to="/" replace />
-            }
-        }
-    }
+  // Public-only pages (login/register): kick out signed-in users
+  if (publicPage) {
+    return authUser ? <Navigate to="/" replace /> : <Outlet />;
+  }
 
-    if (!isAdmin && !isSeller) {
-        return <Navigate to="/"/>
+  // For all private pages, require a user
+  if (!authUser) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+
+  // Admin-only pages
+  if (adminOnly) {
+    if (isAdmin) return <Outlet />;
+
+    // optional seller allowance
+    if (isSeller) {
+      const sellerAllowed = ["/admin/orders", "/admin/products"].some((p) =>
+        location.pathname.startsWith(p)
+      );
+      return sellerAllowed ? <Outlet /> : <Navigate to="/" replace />;
     }
-    
-    return user ? <Outlet /> : <Navigate to="/login" />;
-}
+    return <Navigate to="/" replace />;
+  }
+
+  // Regular signed-in routes (e.g., /checkout)
+  return <Outlet />;
+};
 
 export default PrivateRoute
